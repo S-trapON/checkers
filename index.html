@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <title>Checkers: Omega Engine</title>
+    <style>
+        :root {
+            --bg: #121212;
+            --surface: #1e1e1e;
+            --primary: #bb86fc;
+            --primary-variant: #3700b3;
+            --text: #e0e0e0;
+            --board-dark: #2c2c2c;
+            --board-light: #424242;
+            --piece-player: #ffffff;
+            --piece-bot: #cf6679;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Segoe UI', Roboto, Helvetica, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        #container {
+            display: flex;
+            gap: 30px;
+            background: var(--surface);
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        #board {
+            display: grid;
+            grid-template-columns: repeat(8, 70px);
+            grid-template-rows: repeat(8, 70px);
+            border: 4px solid var(--board-dark);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        .cell {
+            width: 70px;
+            height: 70px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        .b { background: var(--board-dark); }
+        .w { background: var(--board-light); }
+
+        .piece {
+            width: 52px;
+            height: 52px;
+            border-radius: 50%;
+            transition: all 0.2s ease;
+            cursor: pointer;
+            position: relative;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.4);
+        }
+
+        .p1 { background: var(--piece-player); }
+        .p2 { background: var(--piece-bot); }
+
+        .k::after {
+            content: '♚';
+            color: #121212;
+            font-size: 32px;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        .p2.k::after { color: #fff; }
+
+        .selected {
+            outline: 4px solid var(--primary);
+            outline-offset: 4px;
+            transform: scale(1.1);
+            z-index: 10;
+        }
+
+        #sidebar {
+            width: 320px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .panel {
+            background: var(--bg);
+            border-radius: 8px;
+            padding: 20px;
+            border: 1px solid #333;
+        }
+
+        h2 { margin: 0 0 10px 0; font-weight: 600; font-size: 24px; color: var(--primary); }
+        
+        #status { font-size: 16px; font-weight: 500; margin-bottom: 10px; color: #aaa; }
+
+        #log {
+            flex-grow: 1;
+            overflow-y: auto;
+            font-family: 'Consolas', monospace;
+            font-size: 13px;
+            color: #aaa;
+            background: #0a0a0a;
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid #333;
+            max-height: 350px;
+        }
+
+        /* Modal Overlay */
+        #game-over-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            backdrop-filter: blur(5px);
+        }
+
+        .modal-content {
+            background: var(--surface);
+            padding: 40px;
+            border-radius: 12px;
+            text-align: center;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.8);
+            border: 1px solid #444;
+        }
+
+        #winner-text {
+            font-size: 32px;
+            margin-bottom: 20px;
+            color: var(--primary);
+        }
+
+        .btn-restart {
+            background: var(--primary);
+            color: var(--bg);
+            border: none;
+            padding: 12px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .btn-restart:hover { background: #d0a1ff; }
+
+    </style>
+</head>
+<body>
+
+<div id="container">
+    <div id="board"></div>
+    <div id="sidebar">
+        <div class="panel">
+            <h2>OMEGA ENGINE</h2>
+            <div id="status">СТАТУС: ТВІЙ ХІД</div>
+        </div>
+        <div id="log"></div>
+    </div>
+</div>
+
+<div id="game-over-modal">
+    <div class="modal-content">
+        <h2 id="winner-text">ПЕРЕМОЖЕЦЬ: БОТ</h2>
+        <button class="btn-restart" onclick="restartGame()">ГРАТИ ЗНОВУ</button>
+    </div>
+</div>
+
+<script>
+let board = [];
+let selected = null;
+let playerJumpingPiece = null;
+let botJumpingPiece = null;
+let tTable = new Map();
+
+function initBoard() {
+    return [
+        [ 0, -1,  0, -1,  0, -1,  0, -1],
+        [-1,  0, -1,  0, -1,  0, -1,  0],
+        [ 0, -1,  0, -1,  0, -1,  0, -1],
+        [ 0,  0,  0,  0,  0,  0,  0,  0],
+        [ 0,  0,  0,  0,  0,  0,  0,  0],
+        [ 1,  0,  1,  0,  1,  0,  1,  0],
+        [ 0,  1,  0,  1,  0,  1,  0,  1],
+        [ 1,  0,  1,  0,  1,  0,  1,  0]
+    ];
+}
+
+function pushLog(msg) {
+    const l = document.getElementById('log');
+    l.innerHTML = `> ${msg}<br>` + l.innerHTML;
+}
+
+function evaluate(state) {
+    let score = 0;
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            let v = state[r][c];
+            if (v === 0) continue;
+            let isBot = v < 0;
+            let val = Math.abs(v) === 2 ? 3000 : 1000;
+            val += (isBot ? r : (7 - r)) * 15;
+            if (r >= 3 && r <= 4 && c >= 3 && c <= 4) val += 40;
+            score += isBot ? val : -val;
+        }
+    }
+    return score;
+}
+
+function getPieceJumps(s, r, c) {
+    let res = [];
+    let p = s[r][c];
+    let isK = Math.abs(p) === 2;
+    let dirs = [[1,1],[1,-1],[-1,1],[-1,-1]];
+
+    dirs.forEach(([dr, dc]) => {
+        if (isK) {
+            let foundEnemy = false;
+            let er = -1, ec = -1;
+            for (let d = 1; d < 8; d++) {
+                let nr = r + dr * d, nc = c + dc * d;
+                if (nr < 0 || nr > 7 || nc < 0 || nc > 7) break;
+                if (s[nr][nc] !== 0) {
+                    if (Math.sign(s[nr][nc]) === Math.sign(p)) break;
+                    if (foundEnemy) break;
+                    foundEnemy = true;
+                    er = nr; ec = nc;
+                } else if (foundEnemy) {
+                    res.push({ f: [r,c], t: [nr,nc], e: [er,ec] });
+                }
+            }
+        } else {
+            let tr = r + dr * 2, tc = c + dc * 2, mr = r + dr, mc = c + dc;
+            if (tr >= 0 && tr < 8 && tc >= 0 && tc < 8) {
+                if (s[tr][tc] === 0 && s[mr][mc] !== 0 && Math.sign(s[mr][mc]) !== Math.sign(p)) {
+                    res.push({ f: [r,c], t: [tr,tc], e: [mr,mc] });
+                }
+            }
+        }
+    });
+    return res;
+}
+
+function getPieceSteps(s, r, c) {
+    let res = [];
+    let p = s[r][c];
+    let isK = Math.abs(p) === 2;
+    let dirs = isK ? [[1,1],[1,-1],[-1,1],[-1,-1]] : (p > 0 ? [[-1,1],[-1,-1]] : [[1,1],[1,-1]]);
+
+    dirs.forEach(([dr, dc]) => {
+        if (isK) {
+            for (let d = 1; d < 8; d++) {
+                let nr = r + dr * d, nc = c + dc * d;
+                if (nr < 0 || nr > 7 || nc < 0 || nc > 7 || s[nr][nc] !== 0) break;
+                res.push({ f: [r,c], t: [nr,nc] });
+            }
+        } else {
+            let nr = r + dr, nc = c + dc;
+            if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && s[nr][nc] === 0) {
+                res.push({ f: [r,c], t: [nr,nc] });
+            }
+        }
+    });
+    return res;
+}
+
+function getMoves(state, player) {
+    let jumps = [];
+    for (let r=0; r<8; r++) {
+        for (let c=0; c<8; c++) {
+            if (Math.sign(state[r][c]) === player) jumps.push(...getPieceJumps(state, r, c));
+        }
+    }
+    if (jumps.length > 0) return jumps;
+
+    let steps = [];
+    for (let r=0; r<8; r++) {
+        for (let c=0; c<8; c++) {
+            if (Math.sign(state[r][c]) === player) steps.push(...getPieceSteps(state, r, c));
+        }
+    }
+    return steps;
+}
+
+function simulate(s, m) {
+    let n = s.map(row => [...row]);
+    let p = n[m.f[0]][m.f[1]];
+    if (m.e) n[m.e[0]][m.e[1]] = 0;
+    n[m.f[0]][m.f[1]] = 0;
+    if (p === 1 && m.t[0] === 0) p = 2;
+    if (p === -1 && m.t[0] === 7) p = -2;
+    n[m.t[0]][m.t[1]] = p;
+    return n;
+}
+
+function minimax(state, depth, alpha, beta, player, curPiece = null) {
+    let hash = state.flat().join('') + player + (curPiece ? `${curPiece.r}${curPiece.c}` : '');
+    if (tTable.has(hash) && tTable.get(hash).depth >= depth) return tTable.get(hash);
+
+    if (depth === 0) return { score: evaluate(state) };
+
+    let moves = curPiece ? getPieceJumps(state, curPiece.r, curPiece.c) : getMoves(state, player);
+
+    if (moves.length === 0) return { score: player === -1 ? -100000 : 100000 };
+    moves.sort((a,b) => (b.e?1:0) - (a.e?1:0));
+
+    let isMax = player === -1;
+    let bestScore = isMax ? -Infinity : Infinity;
+    let bestMove = moves[0];
+
+    for (let m of moves) {
+        let nextState = simulate(state, m);
+        let nextPiece = null;
+        if (m.e && getPieceJumps(nextState, m.t[0], m.t[1]).length > 0) {
+            nextPiece = { r: m.t[0], c: m.t[1] };
+        }
+
+        let res = minimax(nextState, nextPiece ? depth : depth - 1, alpha, beta, nextPiece ? player : -player, nextPiece);
+
+        if (isMax) {
+            if (res.score > bestScore) { bestScore = res.score; bestMove = m; }
+            alpha = Math.max(alpha, bestScore);
+        } else {
+            if (res.score < bestScore) { bestScore = res.score; bestMove = m; }
+            beta = Math.min(beta, bestScore);
+        }
+        if (beta <= alpha) break;
+    }
+    
+    let result = { score: bestScore, move: bestMove, depth };
+    tTable.set(hash, result);
+    return result;
+}
+
+function checkGameOver(playerToCheck) {
+    let availableMoves = getMoves(board, playerToCheck);
+    if (availableMoves.length === 0) {
+        let winnerName = playerToCheck === 1 ? "БОТ (OMEGA ENGINE)" : "ГРАВЕЦЬ";
+        document.getElementById('winner-text').innerText = `ПЕРЕМОЖЕЦЬ: ${winnerName}`;
+        document.getElementById('game-over-modal').style.display = 'flex';
+        return true;
+    }
+    return false;
+}
+
+async function botTurn() {
+    document.getElementById('status').innerText = "СТАТУС: ОБЧИСЛЕННЯ...";
+    await new Promise(r => setTimeout(r, 20));
+
+    let moves = botJumpingPiece ? getPieceJumps(board, botJumpingPiece.r, botJumpingPiece.c) : getMoves(board, -1);
+    
+    tTable.clear();
+    let best = null;
+    let start = Date.now();
+    
+    for (let d = 1; d <= 8; d++) {
+        let res = minimax(board, d, -Infinity, Infinity, -1, botJumpingPiece);
+        if (res.move) best = res;
+        if (Date.now() - start > 3500) break; 
+    }
+
+    if (best && best.move) executeBotMove(best.move);
+    else executeBotMove(moves[0]);
+}
+
+function executeBotMove(m) {
+    board = simulate(board, m);
+    if (m.e && getPieceJumps(board, m.t[0], m.t[1]).length > 0) {
+        botJumpingPiece = { r: m.t[0], c: m.t[1] };
+        render();
+        setTimeout(botTurn, 400);
+    } else {
+        botJumpingPiece = null;
+        render();
+        // Після ходу бота перевіряємо, чи може гравець ходити
+        if (!checkGameOver(1)) {
+            document.getElementById('status').innerText = "СТАТУС: ТВІЙ ХІД";
+        }
+    }
+}
+
+function render() {
+    const b = document.getElementById('board');
+    b.innerHTML = '';
+    board.forEach((row, r) => {
+        row.forEach((v, c) => {
+            const cell = document.createElement('div');
+            cell.className = `cell ${(r+c)%2===0?'w':'b'}`;
+            if (v !== 0) {
+                const p = document.createElement('div');
+                p.className = `piece ${v>0?'p1':'p2'} ${Math.abs(v)===2?'k':''}`;
+                if (selected && selected.r === r && selected.c === c) p.classList.add('selected');
+                cell.appendChild(p);
+            }
+            
+            cell.onclick = () => {
+                if (botJumpingPiece) return;
+
+                if (playerJumpingPiece) {
+                    if (v !== 0) return; 
+                    let jumps = getPieceJumps(board, playerJumpingPiece.r, playerJumpingPiece.c);
+                    let m = jumps.find(x => x.t[0] === r && x.t[1] === c);
+                    if (m) {
+                        board = simulate(board, m);
+                        if (getPieceJumps(board, r, c).length > 0) {
+                            playerJumpingPiece = { r, c }; selected = playerJumpingPiece;
+                            pushLog("Ти мусиш бити далі.");
+                            render();
+                        } else {
+                            playerJumpingPiece = null; selected = null;
+                            render();
+                            // Після ходу гравця перевіряємо, чи може бот ходити
+                            if (!checkGameOver(-1)) setTimeout(botTurn, 50);
+                        }
+                    }
+                    return;
+                }
+
+                if (v > 0) {
+                    let allM = getMoves(board, 1);
+                    if (allM.length > 0 && allM[0].e && getPieceJumps(board, r, c).length === 0) {
+                        pushLog("Увага: Є можливість обов'язкового взяття.");
+                        return;
+                    }
+                    selected = { r, c };
+                    render();
+                } else if (selected && v === 0) {
+                    let allM = getMoves(board, 1);
+                    let m = allM.find(x => x.f[0] === selected.r && x.f[1] === selected.c && x.t[0] === r && x.t[1] === c);
+                    if (m) {
+                        board = simulate(board, m);
+                        if (m.e && getPieceJumps(board, r, c).length > 0) {
+                            playerJumpingPiece = { r, c }; selected = playerJumpingPiece;
+                            pushLog("Ти мусиш бити далі.");
+                            render();
+                        } else {
+                            selected = null; render();
+                            if (!checkGameOver(-1)) setTimeout(botTurn, 50);
+                        }
+                    }
+                }
+            };
+            b.appendChild(cell);
+        });
+    });
+}
+
+function restartGame() {
+    board = initBoard();
+    selected = null;
+    playerJumpingPiece = null;
+    botJumpingPiece = null;
+    tTable.clear();
+    
+    document.getElementById('log').innerHTML = '';
+    document.getElementById('status').innerText = "СТАТУС: ТВІЙ ХІД";
+    document.getElementById('game-over-modal').style.display = 'none';
+    
+    pushLog("Гру перезапущено. Удачі.");
+    render();
+}
+
+// Ініціалізація
+restartGame();
+
+</script>
+</body>
+</html>
